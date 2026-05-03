@@ -8,6 +8,17 @@ from tradingagents.agents.utils.agent_utils import (
     get_news,
 )
 from tradingagents.dataflows.config import get_config
+from tradingagents.dataflows.interface import route_to_vendor
+
+
+def _preflight_macro_regime(curr_date: str) -> str:
+    """Fetch the macro regime dashboard deterministically up-front so the LLM
+    sees it as ground truth in its system prompt instead of having to remember
+    to call the tool itself."""
+    try:
+        return route_to_vendor("get_macro_regime", curr_date)
+    except Exception as e:
+        return f"(macro regime fetch failed: {type(e).__name__}: {e})"
 
 
 def create_news_analyst(llm):
@@ -22,10 +33,18 @@ def create_news_analyst(llm):
             get_macro_series,
         ]
 
+        # Pre-flight: fetch macro regime deterministically so the LLM sees it
+        # as ground-truth context regardless of whether it chooses to call
+        # get_macro_regime itself. Past runs showed the model frequently
+        # skipped the tool despite prompt nudges.
+        macro_context = _preflight_macro_regime(current_date)
+
         system_message = (
             "You are a news researcher tasked with analyzing recent news and trends over the past week. Please write a comprehensive report of the current state of the world that is relevant for trading and macroeconomics. Use the available tools: get_news(query, start_date, end_date) for company-specific or targeted news searches, and get_global_news(curr_date, look_back_days, limit) for broader macroeconomic news. Provide specific, actionable insights with supporting evidence to help traders make informed decisions."
-            + " Always start with `get_macro_regime` to ground the analysis in the current macro regime (yield curve, USD, credit spreads, inflation, oil, Fed funds, labor). For sector / sector-ETF analysis the macro regime is the dominant driver of months-pace returns — read inverted curve as late cycle, widening HY OAS as credit stress, rising USD as multinational headwind, copper/oil z-scores as cyclical-vs-defensive tilt. Use `get_macro_series` to drill into any individual indicator that the regime dashboard flags as material."
-            + """ Make sure to append a Markdown table at the end of the report to organize key points in the report, organized and easy to read."""
+            + " The current macro regime dashboard is auto-loaded for you below — treat it as ground truth and explicitly cross-reference your news interpretation against it (inverted curve = late cycle, widening HY OAS = credit stress, rising USD = multinational headwind, copper/oil z-scores = cyclical-vs-defensive tilt). Use `get_macro_series` to drill into any individual indicator that warrants closer inspection."
+            + "\n\n## CURRENT MACRO REGIME (auto-loaded, treat as ground truth):\n"
+            + macro_context
+            + """\n\n Make sure to append a Markdown table at the end of the report to organize key points in the report, organized and easy to read."""
             + get_language_instruction()
         )
 
