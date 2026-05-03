@@ -23,9 +23,28 @@ from .alpha_vantage import (
     get_global_news as get_alpha_vantage_global_news,
 )
 from .alpha_vantage_common import AlphaVantageRateLimitError
+from .finnhub import (
+    get_stock as get_finnhub_stock,
+    get_indicator as get_finnhub_indicator,
+    get_fundamentals as get_finnhub_fundamentals,
+    get_balance_sheet as get_finnhub_balance_sheet,
+    get_cashflow as get_finnhub_cashflow,
+    get_income_statement as get_finnhub_income_statement,
+    get_news as get_finnhub_news,
+    get_global_news as get_finnhub_global_news,
+    get_insider_transactions as get_finnhub_insider_transactions,
+    get_insider_sentiment as get_finnhub_insider_sentiment,
+    get_institutional_ownership as get_finnhub_institutional_ownership,
+    get_congressional_trading as get_finnhub_congressional_trading,
+    get_etf_holdings as get_finnhub_etf_holdings,
+    FinnhubRateLimitError,
+)
 
 # Configuration and routing logic
 from .config import get_config
+
+# Errors that should trigger vendor fallback (rate limits / quota only).
+_FALLBACK_ERRORS = (AlphaVantageRateLimitError, FinnhubRateLimitError)
 
 # Tools organized by category
 TOOLS_CATEGORIES = {
@@ -56,6 +75,15 @@ TOOLS_CATEGORIES = {
             "get_news",
             "get_global_news",
             "get_insider_transactions",
+            "get_insider_sentiment",
+        ]
+    },
+    "alternative_data": {
+        "description": "Whale signals (13F institutional, congressional trades) + ETF composition",
+        "tools": [
+            "get_institutional_ownership",
+            "get_congressional_trading",
+            "get_etf_holdings",
         ]
     }
 }
@@ -63,6 +91,7 @@ TOOLS_CATEGORIES = {
 VENDOR_LIST = [
     "yfinance",
     "alpha_vantage",
+    "finnhub",
 ]
 
 # Mapping of methods to their vendor-specific implementations
@@ -71,41 +100,63 @@ VENDOR_METHODS = {
     "get_stock_data": {
         "alpha_vantage": get_alpha_vantage_stock,
         "yfinance": get_YFin_data_online,
+        "finnhub": get_finnhub_stock,
     },
     # technical_indicators
     "get_indicators": {
         "alpha_vantage": get_alpha_vantage_indicator,
         "yfinance": get_stock_stats_indicators_window,
+        "finnhub": get_finnhub_indicator,
     },
     # fundamental_data
     "get_fundamentals": {
         "alpha_vantage": get_alpha_vantage_fundamentals,
         "yfinance": get_yfinance_fundamentals,
+        "finnhub": get_finnhub_fundamentals,
     },
     "get_balance_sheet": {
         "alpha_vantage": get_alpha_vantage_balance_sheet,
         "yfinance": get_yfinance_balance_sheet,
+        "finnhub": get_finnhub_balance_sheet,
     },
     "get_cashflow": {
         "alpha_vantage": get_alpha_vantage_cashflow,
         "yfinance": get_yfinance_cashflow,
+        "finnhub": get_finnhub_cashflow,
     },
     "get_income_statement": {
         "alpha_vantage": get_alpha_vantage_income_statement,
         "yfinance": get_yfinance_income_statement,
+        "finnhub": get_finnhub_income_statement,
     },
     # news_data
     "get_news": {
         "alpha_vantage": get_alpha_vantage_news,
         "yfinance": get_news_yfinance,
+        "finnhub": get_finnhub_news,
     },
     "get_global_news": {
         "yfinance": get_global_news_yfinance,
         "alpha_vantage": get_alpha_vantage_global_news,
+        "finnhub": get_finnhub_global_news,
     },
     "get_insider_transactions": {
         "alpha_vantage": get_alpha_vantage_insider_transactions,
         "yfinance": get_yfinance_insider_transactions,
+        "finnhub": get_finnhub_insider_transactions,
+    },
+    "get_insider_sentiment": {
+        "finnhub": get_finnhub_insider_sentiment,
+    },
+    # alternative_data (whale signals — Finnhub-exclusive)
+    "get_institutional_ownership": {
+        "finnhub": get_finnhub_institutional_ownership,
+    },
+    "get_congressional_trading": {
+        "finnhub": get_finnhub_congressional_trading,
+    },
+    "get_etf_holdings": {
+        "finnhub": get_finnhub_etf_holdings,
     },
 }
 
@@ -156,7 +207,7 @@ def route_to_vendor(method: str, *args, **kwargs):
 
         try:
             return impl_func(*args, **kwargs)
-        except AlphaVantageRateLimitError:
+        except _FALLBACK_ERRORS:
             continue  # Only rate limits trigger fallback
 
     raise RuntimeError(f"No available vendor for '{method}'")

@@ -16,7 +16,11 @@ from tradingagents.agents.utils.fundamental_data_tools import (
 from tradingagents.agents.utils.news_data_tools import (
     get_news,
     get_insider_transactions,
-    get_global_news
+    get_insider_sentiment,
+    get_institutional_ownership,
+    get_congressional_trading,
+    get_etf_holdings,
+    get_global_news,
 )
 
 
