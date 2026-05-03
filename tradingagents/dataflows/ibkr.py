@@ -62,7 +62,11 @@ def _client() -> IB:
         client_id = int(os.getenv("IBKR_CLIENT_ID", "17"))
         ib = IB()
         try:
-            ib.connect(host, port, clientId=client_id, timeout=10)
+            # readonly=True: skip openOrders/completedOrders subscription on
+            # startup. Framework is purely read (data, cash, positions) so we
+            # don't need order feeds — also stops Gateway from prompting to
+            # disable the "Read-Only API" safety toggle.
+            ib.connect(host, port, clientId=client_id, timeout=10, readonly=True)
         except Exception as e:
             raise IBKRConnectionError(
                 f"Could not connect to IB Gateway/TWS at {host}:{port} "
