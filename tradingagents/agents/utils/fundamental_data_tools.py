@@ -4,6 +4,28 @@ from tradingagents.dataflows.interface import route_to_vendor
 
 
 @tool
+def get_estimate_revisions(
+    ticker: Annotated[str, "ticker symbol"],
+    days: Annotated[int, "look-back window for broker actions"] = 30,
+) -> str:
+    """
+    Retrieve analyst EPS / revenue estimate revision direction for a company,
+    plus the broker upgrade/downgrade stream over the last N days. Combines
+    Yahoo's pre-aggregated EPS revision counts (per fiscal period) with the
+    broker action tape so you can read sell-side conviction direction.
+
+    Strong months-pace signal for mega-caps and sector ETF constituents.
+    Args:
+        ticker (str): Ticker symbol of the company
+        days (int): Look-back window for broker actions (default 30)
+    Returns:
+        str: Markdown summary with EPS revision counts, recent broker actions,
+             and consensus EPS trend.
+    """
+    return route_to_vendor("get_estimate_revisions", ticker, days)
+
+
+@tool
 def get_fundamentals(
     ticker: Annotated[str, "ticker symbol"],
     curr_date: Annotated[str, "current date you are trading at, yyyy-mm-dd"],

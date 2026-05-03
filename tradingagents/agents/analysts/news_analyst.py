@@ -3,6 +3,8 @@ from tradingagents.agents.utils.agent_utils import (
     build_instrument_context,
     get_global_news,
     get_language_instruction,
+    get_macro_regime,
+    get_macro_series,
     get_news,
 )
 from tradingagents.dataflows.config import get_config
@@ -16,10 +18,13 @@ def create_news_analyst(llm):
         tools = [
             get_news,
             get_global_news,
+            get_macro_regime,
+            get_macro_series,
         ]
 
         system_message = (
             "You are a news researcher tasked with analyzing recent news and trends over the past week. Please write a comprehensive report of the current state of the world that is relevant for trading and macroeconomics. Use the available tools: get_news(query, start_date, end_date) for company-specific or targeted news searches, and get_global_news(curr_date, look_back_days, limit) for broader macroeconomic news. Provide specific, actionable insights with supporting evidence to help traders make informed decisions."
+            + " Always start with `get_macro_regime` to ground the analysis in the current macro regime (yield curve, USD, credit spreads, inflation, oil, Fed funds, labor). For sector / sector-ETF analysis the macro regime is the dominant driver of months-pace returns — read inverted curve as late cycle, widening HY OAS as credit stress, rising USD as multinational headwind, copper/oil z-scores as cyclical-vs-defensive tilt. Use `get_macro_series` to drill into any individual indicator that the regime dashboard flags as material."
             + """ Make sure to append a Markdown table at the end of the report to organize key points in the report, organized and easy to read."""
             + get_language_instruction()
         )

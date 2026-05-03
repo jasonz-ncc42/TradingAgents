@@ -9,6 +9,16 @@ from .y_finance import (
     get_cashflow as get_yfinance_cashflow,
     get_income_statement as get_yfinance_income_statement,
     get_insider_transactions as get_yfinance_insider_transactions,
+    get_estimate_revisions as get_yfinance_estimate_revisions,
+)
+from .fred import (
+    get_macro_regime as get_fred_macro_regime,
+    get_macro_series as get_fred_macro_series,
+)
+from .finnhub import (
+    get_news as get_finnhub_news,
+    get_global_news as get_finnhub_global_news,
+    get_fundamentals as get_finnhub_fundamentals,
 )
 from .yfinance_news import get_news_yfinance, get_global_news_yfinance
 from .alpha_vantage import (
@@ -57,12 +67,27 @@ TOOLS_CATEGORIES = {
             "get_global_news",
             "get_insider_transactions",
         ]
+    },
+    "estimate_revisions": {
+        "description": "Analyst EPS / revenue estimate revisions and broker actions",
+        "tools": [
+            "get_estimate_revisions",
+        ]
+    },
+    "macro_data": {
+        "description": "Macro regime indicators (yield curve, USD, credit, inflation, oil, Fed funds, labor)",
+        "tools": [
+            "get_macro_regime",
+            "get_macro_series",
+        ]
     }
 }
 
 VENDOR_LIST = [
     "yfinance",
     "alpha_vantage",
+    "fred",
+    "finnhub",
 ]
 
 # Mapping of methods to their vendor-specific implementations
@@ -81,6 +106,7 @@ VENDOR_METHODS = {
     "get_fundamentals": {
         "alpha_vantage": get_alpha_vantage_fundamentals,
         "yfinance": get_yfinance_fundamentals,
+        "finnhub": get_finnhub_fundamentals,
     },
     "get_balance_sheet": {
         "alpha_vantage": get_alpha_vantage_balance_sheet,
@@ -98,14 +124,27 @@ VENDOR_METHODS = {
     "get_news": {
         "alpha_vantage": get_alpha_vantage_news,
         "yfinance": get_news_yfinance,
+        "finnhub": get_finnhub_news,
     },
     "get_global_news": {
         "yfinance": get_global_news_yfinance,
         "alpha_vantage": get_alpha_vantage_global_news,
+        "finnhub": get_finnhub_global_news,
     },
     "get_insider_transactions": {
         "alpha_vantage": get_alpha_vantage_insider_transactions,
         "yfinance": get_yfinance_insider_transactions,
+    },
+    # estimate_revisions
+    "get_estimate_revisions": {
+        "yfinance": get_yfinance_estimate_revisions,
+    },
+    # macro_data
+    "get_macro_regime": {
+        "fred": get_fred_macro_regime,
+    },
+    "get_macro_series": {
+        "fred": get_fred_macro_series,
     },
 }
 

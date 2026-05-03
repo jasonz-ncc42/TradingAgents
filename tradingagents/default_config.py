@@ -38,13 +38,18 @@ DEFAULT_CONFIG = {
     # Data vendor configuration
     # Category-level configuration (default for all tools in category)
     "data_vendors": {
-        "core_stock_apis": "yfinance",       # Options: alpha_vantage, yfinance
-        "technical_indicators": "yfinance",  # Options: alpha_vantage, yfinance
-        "fundamental_data": "yfinance",      # Options: alpha_vantage, yfinance
-        "news_data": "yfinance",             # Options: alpha_vantage, yfinance
+        "core_stock_apis": "yfinance",        # Options: alpha_vantage, yfinance
+        "technical_indicators": "yfinance",   # Options: alpha_vantage, yfinance
+        "fundamental_data": "yfinance",       # Options: alpha_vantage, yfinance, finnhub (snapshot only)
+        "news_data": "finnhub",               # Options: alpha_vantage, yfinance, finnhub (free tier — best free news quality)
+        "estimate_revisions": "yfinance",     # Options: yfinance
+        "macro_data": "fred",                 # Options: fred (requires FRED_API_KEY)
     },
     # Tool-level configuration (takes precedence over category-level)
     "tool_vendors": {
-        # Example: "get_stock_data": "alpha_vantage",  # Override category default
+        # Finnhub free tier returns 100+ ratios for `get_fundamentals` vs ~30
+        # for yfinance — use it for the snapshot. Statements still go through
+        # yfinance since Finnhub gates them to paid tier.
+        "get_fundamentals": "finnhub",
     },
 }

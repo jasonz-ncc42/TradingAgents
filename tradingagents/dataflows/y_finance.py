@@ -405,18 +405,105 @@ def get_insider_transactions(
     try:
         ticker_obj = yf.Ticker(ticker.upper())
         data = yf_retry(lambda: ticker_obj.insider_transactions)
-        
+
         if data is None or data.empty:
             return f"No insider transactions data found for symbol '{ticker}'"
-            
+
         # Convert to CSV string for consistency with other functions
         csv_string = data.to_csv()
-        
+
         # Add header information
         header = f"# Insider Transactions data for {ticker.upper()}\n"
         header += f"# Data retrieved on: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
-        
+
         return header + csv_string
-        
+
     except Exception as e:
         return f"Error retrieving insider transactions for {ticker}: {str(e)}"
+
+
+def get_estimate_revisions(
+    ticker: Annotated[str, "ticker symbol of the company"],
+    days: Annotated[int, "look-back window for broker upgrades/downgrades"] = 30,
+):
+    """Analyst estimate revision direction (yfinance / Refinitiv I/B/E/S aggregate).
+
+    Combines two complementary signals:
+    1. ``Ticker.eps_revisions`` — Yahoo's pre-aggregated count of upward vs
+       downward EPS estimate revisions over rolling 7d/30d windows, per fiscal
+       period. The cleanest mega-cap rotation signal.
+    2. ``Ticker.upgrades_downgrades`` — broker rating action stream filtered
+       to the look-back window. Surfaces sell-side conviction shifts.
+
+    Returns a Markdown summary suitable for LLM analyst ingestion.
+    """
+    try:
+        ticker_obj = yf.Ticker(ticker.upper())
+        out = [f"# Analyst Estimate Revisions — {ticker.upper()}"]
+
+        # 1) EPS revision counts per fiscal period
+        try:
+            er = yf_retry(lambda: ticker_obj.eps_revisions)
+        except Exception:
+            er = None
+        if er is not None and not er.empty:
+            out.append("\n## EPS Revisions (per fiscal period)")
+            out.append("Pre-aggregated counts from Yahoo / Refinitiv consensus.\n")
+            out.append(er.to_csv())
+        else:
+            out.append("\n_EPS revisions table unavailable for this ticker._")
+
+        # 2) Broker upgrade/downgrade stream over look-back
+        try:
+            ud = yf_retry(lambda: ticker_obj.upgrades_downgrades)
+        except Exception:
+            ud = None
+        if ud is not None and not ud.empty:
+            cutoff = pd.Timestamp.utcnow() - pd.Timedelta(days=days)
+            ud_idx = ud.index
+            if hasattr(ud_idx, "tz") and ud_idx.tz is None:
+                ud_idx = ud_idx.tz_localize("UTC")
+            ud = ud.copy()
+            ud.index = ud_idx
+            recent = ud[ud.index >= cutoff]
+
+            actions = recent.get("Action") if "Action" in recent.columns else None
+            ups = downs = inits = mains = 0
+            if actions is not None:
+                ups = int((actions == "up").sum())
+                downs = int((actions == "down").sum())
+                inits = int((actions == "init").sum())
+                mains = int((actions == "main").sum())
+            denom = max(ups + downs, 1)
+            net_pct = (ups - downs) / denom * 100
+
+            out.append(f"\n## Broker Actions (last {days} days)")
+            out.append(
+                f"- Upgrades: {ups} | Downgrades: {downs} | "
+                f"Initiations: {inits} | Reiterations: {mains}"
+            )
+            out.append(f"- Net upward %: {net_pct:+.1f}%")
+            if not recent.empty:
+                out.append("\nRecent actions:")
+                cols = [c for c in ("Firm", "ToGrade", "FromGrade", "Action") if c in recent.columns]
+                out.append(recent[cols].head(20).to_csv())
+        else:
+            out.append(f"\n_No broker upgrade/downgrade data for {ticker} in the last {days}d._")
+
+        # 3) EPS trend (consensus drift over time)
+        try:
+            tr = yf_retry(lambda: ticker_obj.eps_trend)
+        except Exception:
+            tr = None
+        if tr is not None and not tr.empty:
+            out.append("\n## EPS Consensus Trend (current → 90d ago)")
+            out.append(tr.to_csv())
+
+        out.append(
+            "\n_Interpretation: rising upgrade count + positive EPS revision count + "
+            "consensus drifting upward over 30/60/90 days = strong sell-side conviction."
+        )
+        return "\n".join(out)
+
+    except Exception as e:
+        return f"Error retrieving estimate revisions for {ticker}: {str(e)}"
