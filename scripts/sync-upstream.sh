@@ -66,13 +66,36 @@ fi
 echo "→ Pushing main to origin (your fork)..."
 git push origin main
 
-# 6. Restore original branch
-if [ "$current_branch" != "main" ]; then
+# 6. Auto-rebase the integration branch `dev` onto fresh main, if it exists
+#    and main actually moved. dev is the long-lived integration branch
+#    sitting between main and feature branches — it carries personal-use
+#    customizations and gets rebased on every sync.
+if git show-ref --verify --quiet refs/heads/dev && [ "$local_main" != "$upstream_main" ]; then
+    echo "→ Rebasing dev onto fresh main..."
+    git checkout dev
+    if git rebase main; then
+        echo "✓ dev rebased."
+        if git remote get-url origin >/dev/null 2>&1 && git rev-parse --abbrev-ref dev@{upstream} >/dev/null 2>&1; then
+            echo "→ Force-with-lease pushing dev to origin..."
+            git push --force-with-lease origin dev
+        else
+            echo "  (dev not yet pushed to origin — push manually when ready)"
+        fi
+    else
+        echo "ERROR: dev rebase hit conflicts. Resolve and re-run:" >&2
+        echo "  git rebase --continue   # after resolving" >&2
+        echo "  or git rebase --abort" >&2
+        exit 1
+    fi
+fi
+
+# 7. Restore original branch
+if [ "$current_branch" != "main" ] && [ "$current_branch" != "dev" ]; then
     git checkout "$current_branch"
     echo
     echo "→ Back on $current_branch."
-    echo "  If main moved, rebase this branch onto it:"
-    echo "    git rebase main"
+    echo "  If dev moved, rebase this feature onto it:"
+    echo "    git rebase dev"
     echo "    git push --force-with-lease origin $current_branch"
 fi
 
