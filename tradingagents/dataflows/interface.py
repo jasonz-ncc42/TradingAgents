@@ -42,6 +42,7 @@ from .alpha_vantage import (
     get_global_news as get_alpha_vantage_global_news,
 )
 from .alpha_vantage_common import AlphaVantageRateLimitError
+from .errors import VendorFallbackError
 
 # Configuration and routing logic
 from .config import get_config
@@ -53,20 +54,30 @@ def _looks_empty(result) -> bool:
 
     Most vendor functions in this repo return strings like "No Finnhub news
     for X" or "Error retrieving fundamentals for Y" instead of raising.
-    Surface those as warnings in the log so silent gaps are visible.
+    Also catches Alpha Vantage's `{"Error Message": ...}` / `{"Information": ...}`
+    JSON envelopes returned for invalid tickers + tier-gated endpoints, plus
+    near-empty JSON containers (`{}`, `{"...":[]}`).
     """
     if result is None:
         return True
     if isinstance(result, str):
-        s = result.strip().lower()
-        if not s:
+        s_raw = result.strip()
+        if not s_raw:
             return True
+        # Trivial empty containers from JSON-returning vendors
+        if s_raw in ("{}", "[]", "null"):
+            return True
+        s = s_raw.lower()
         for needle in (
             "no finnhub", "no ibkr", "no fred", "no alpha", "no yfin",
             "no fundamentals", "no news found", "no insider transactions",
             "no balance sheet", "no cash flow", "no income statement",
             "no data", "error retrieving", "error fetching",
             "is not set", "could not connect",
+            # Alpha Vantage API-level errors return {"Error Message": ...}
+            # or {"Information": ...} as JSON — flag both.
+            '"error message"', '"information":',
+            "invalid ticker", "invalid api call",
         ):
             if needle in s:
                 return True
@@ -237,19 +248,20 @@ def route_to_vendor(method: str, *args, **kwargs):
             fallback_vendors.append(vendor)
 
     last_error: Exception | None = None
-    for vendor in fallback_vendors:
-        if vendor not in VENDOR_METHODS[method]:
-            continue
+    last_empty_result = None  # Best "soft empty" we've seen — return as last resort
+    last_empty_vendor: str | None = None
+    attempted_vendors = [v for v in fallback_vendors if v in VENDOR_METHODS[method]]
 
+    for idx, vendor in enumerate(attempted_vendors):
         vendor_impl = VENDOR_METHODS[method][vendor]
         impl_func = vendor_impl[0] if isinstance(vendor_impl, list) else vendor_impl
         log.info("%s(%s) via %s: dispatching", method, arg_repr, vendor)
 
         try:
             result = impl_func(*args, **kwargs)
-        except AlphaVantageRateLimitError as e:
+        except VendorFallbackError as e:
             log.warning(
-                "%s(%s) via %s: rate-limit/quota — %s: %s; falling back to next vendor",
+                "%s(%s) via %s: vendor unavailable — %s: %s; falling back to next vendor",
                 method, arg_repr, vendor, type(e).__name__, e,
             )
             last_error = e
@@ -264,8 +276,19 @@ def route_to_vendor(method: str, *args, **kwargs):
 
         if _looks_empty(result):
             preview = (str(result)[:200] if result else "<None>").replace("\n", " ")
+            # If another vendor remains, soft-fall-through (silent gap might be
+            # legitimate or it might be e.g. AV swallowing an ASX ticker —
+            # either way let the next vendor try).
+            if idx < len(attempted_vendors) - 1:
+                log.warning(
+                    "%s(%s) via %s: empty/no-data — falling through to next vendor; preview: %s",
+                    method, arg_repr, vendor, preview,
+                )
+                last_empty_result = result
+                last_empty_vendor = vendor
+                continue
             log.warning(
-                "%s(%s) via %s: empty/no-data response — preview: %s",
+                "%s(%s) via %s: empty/no-data response (final vendor); preview: %s",
                 method, arg_repr, vendor, preview,
             )
         else:
@@ -274,6 +297,17 @@ def route_to_vendor(method: str, *args, **kwargs):
                 method, arg_repr, vendor, len(str(result)),
             )
         return result
+
+    # All vendors returned soft-empty — return the last empty so the analyst
+    # gets *something* (the polite "no data" string is more useful than a
+    # RuntimeError when the underlying truth is "this ticker has no insider
+    # transactions" or similar).
+    if last_empty_result is not None:
+        log.warning(
+            "%s(%s): all vendors returned empty; surfacing last (%s) result.",
+            method, arg_repr, last_empty_vendor,
+        )
+        return last_empty_result
 
     log.error("%s(%s): all vendors exhausted; last_error=%r", method, arg_repr, last_error)
     raise RuntimeError(f"No available vendor for '{method}'")

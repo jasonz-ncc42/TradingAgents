@@ -18,15 +18,19 @@ from datetime import datetime, timedelta
 from typing import Annotated
 
 import finnhub
-from .alpha_vantage_common import AlphaVantageRateLimitError
+from .errors import VendorFallbackError
 
 
-class FinnhubRateLimitError(AlphaVantageRateLimitError):
-    """Inherits AV rate-limit so existing route_to_vendor fallback catches it."""
+class FinnhubRateLimitError(VendorFallbackError):
+    """Finnhub returned 429 / quota — eligible for vendor fallback."""
 
 
-class FinnhubAccessError(Exception):
-    """Endpoint requires a paid plan (free tier hit a gated route)."""
+class FinnhubAccessError(VendorFallbackError):
+    """Finnhub returned 401/403 / paid-tier gate — fall back to next vendor.
+
+    Common for non-US tickers on free tier (e.g. .AX, .L, .HK) where the
+    company-news and basic-financials endpoints are gated.
+    """
 
 
 _CLIENT: finnhub.Client | None = None

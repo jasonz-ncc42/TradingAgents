@@ -35,7 +35,10 @@ def format_datetime_for_api(date_input) -> str:
     else:
         raise ValueError(f"Date must be string or datetime object, got {type(date_input)}")
 
-class AlphaVantageRateLimitError(Exception):
+from .errors import VendorFallbackError
+
+
+class AlphaVantageRateLimitError(VendorFallbackError):
     """Exception raised when Alpha Vantage API rate limit is exceeded."""
     pass
 

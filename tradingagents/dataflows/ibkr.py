@@ -39,11 +39,11 @@ from typing import Annotated
 import pandas as pd
 from ib_async import IB, Stock, util
 
-from .alpha_vantage_common import AlphaVantageRateLimitError
+from .errors import VendorFallbackError
 
 
-class IBKRPacingError(AlphaVantageRateLimitError):
-    """Inherits AV rate-limit so route_to_vendor fallback catches it."""
+class IBKRPacingError(VendorFallbackError):
+    """IBKR pacing violation — eligible for vendor fallback."""
 
 
 class IBKRConnectionError(Exception):
