@@ -41,6 +41,7 @@ def create_news_analyst(llm):
 
         system_message = (
             "You are a news researcher tasked with analyzing recent news and trends over the past week. Please write a comprehensive report of the current state of the world that is relevant for trading and macroeconomics. Use the available tools: get_news(query, start_date, end_date) for company-specific or targeted news searches, and get_global_news(curr_date, look_back_days, limit) for broader macroeconomic news. Provide specific, actionable insights with supporting evidence to help traders make informed decisions."
+            + " SCOPE: this framework targets US-listed equities (single names) and US sector / industry ETFs at a months-pace horizon. Non-US tickers are not first-class — focus your news + macro analysis on US drivers."
             + " The current macro regime dashboard is auto-loaded for you below — treat it as ground truth and explicitly cross-reference your news interpretation against it (inverted curve = late cycle, widening HY OAS = credit stress, rising USD = multinational headwind, copper/oil z-scores = cyclical-vs-defensive tilt). Use `get_macro_series` to drill into any individual indicator that warrants closer inspection."
             + "\n\n## CURRENT MACRO REGIME (auto-loaded, treat as ground truth):\n"
             + macro_context
