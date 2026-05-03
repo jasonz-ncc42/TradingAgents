@@ -12,6 +12,18 @@ from tradingagents.agents.utils.structured import (
     bind_structured,
     invoke_structured_or_freetext,
 )
+from tradingagents.dataflows.interface import route_to_vendor
+
+
+def _preflight_personal_position(ticker: str, curr_date: str | None) -> str:
+    """Personal-feature add-on: fetch the user's existing position context
+    deterministically so the trader sees concentration / cost basis /
+    unrealized P&L before sizing a recommendation.
+    """
+    try:
+        return route_to_vendor("get_my_position", ticker, curr_date)
+    except Exception as e:
+        return f"(personal position fetch failed: {type(e).__name__}: {e})"
 
 
 def create_trader(llm):
@@ -21,6 +33,9 @@ def create_trader(llm):
         company_name = state["company_of_interest"]
         instrument_context = build_instrument_context(company_name)
         investment_plan = state["investment_plan"]
+        position_context = _preflight_personal_position(
+            company_name, state.get("trade_date")
+        )
 
         messages = [
             {
@@ -28,7 +43,11 @@ def create_trader(llm):
                 "content": (
                     "You are a trading agent analyzing market data to make investment decisions. "
                     "Based on your analysis, provide a specific recommendation to buy, sell, or hold. "
-                    "Anchor your reasoning in the analysts' reports and the research plan."
+                    "Anchor your reasoning in the analysts' reports and the research plan. "
+                    "The user's existing position in this instrument is auto-loaded below — "
+                    "use it to frame your recommendation (a BUY that doubles a 12% concentration "
+                    "deserves different framing than one opening a fresh 1% position; a SELL "
+                    "is non-applicable when the user holds nothing)."
                 ),
             },
             {
@@ -39,6 +58,7 @@ def create_trader(llm):
                     f"insights from current technical market trends, macroeconomic indicators, and "
                     f"social media sentiment. Use this plan as a foundation for evaluating your next "
                     f"trading decision.\n\nProposed Investment Plan: {investment_plan}\n\n"
+                    f"{position_context}\n\n"
                     f"Leverage these insights to make an informed and strategic decision."
                 ),
             },

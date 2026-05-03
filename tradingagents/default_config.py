@@ -44,6 +44,7 @@ DEFAULT_CONFIG = {
         "news_data": "finnhub",               # Options: alpha_vantage, yfinance, finnhub (free tier — best free news quality)
         "estimate_revisions": "yfinance",     # Options: yfinance
         "macro_data": "fred",                 # Options: fred (requires FRED_API_KEY)
+        "personal_portfolio": "personal",     # Reads ~/.tradingagents/portfolio.yaml
     },
     # Tool-level configuration (takes precedence over category-level)
     "tool_vendors": {

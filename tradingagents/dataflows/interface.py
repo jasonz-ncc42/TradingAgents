@@ -20,6 +20,10 @@ from .finnhub import (
     get_global_news as get_finnhub_global_news,
     get_fundamentals as get_finnhub_fundamentals,
 )
+from .portfolio import (
+    get_portfolio_summary as get_personal_portfolio_summary,
+    get_position as get_personal_position,
+)
 from .ibkr import (
     get_stock as get_ibkr_stock,
     get_fundamentals as get_ibkr_fundamentals,
@@ -126,6 +130,13 @@ TOOLS_CATEGORIES = {
             "get_macro_regime",
             "get_macro_series",
         ]
+    },
+    "personal_portfolio": {
+        "description": "User's personal holdings (~/.tradingagents/portfolio.yaml)",
+        "tools": [
+            "get_my_portfolio",
+            "get_my_position",
+        ]
     }
 }
 
@@ -135,6 +146,7 @@ VENDOR_LIST = [
     "fred",
     "finnhub",
     "ibkr",
+    "personal",
 ]
 
 # Mapping of methods to their vendor-specific implementations
@@ -199,6 +211,13 @@ VENDOR_METHODS = {
     },
     "get_macro_series": {
         "fred": get_fred_macro_series,
+    },
+    # personal_portfolio
+    "get_my_portfolio": {
+        "personal": get_personal_portfolio_summary,
+    },
+    "get_my_position": {
+        "personal": get_personal_position,
     },
 }
 

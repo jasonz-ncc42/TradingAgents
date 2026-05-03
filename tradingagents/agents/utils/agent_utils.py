@@ -23,6 +23,10 @@ from tradingagents.agents.utils.macro_data_tools import (
     get_macro_regime,
     get_macro_series,
 )
+from tradingagents.agents.utils.portfolio_tools import (
+    get_my_portfolio,
+    get_my_position,
+)
 
 
 def get_language_instruction() -> str:
