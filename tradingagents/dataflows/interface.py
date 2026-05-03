@@ -45,6 +45,32 @@ from .alpha_vantage_common import AlphaVantageRateLimitError
 
 # Configuration and routing logic
 from .config import get_config
+from ._log import get_logger, fmt_args
+
+
+def _looks_empty(result) -> bool:
+    """Heuristic: did the vendor return data, or a polite 'no data' string?
+
+    Most vendor functions in this repo return strings like "No Finnhub news
+    for X" or "Error retrieving fundamentals for Y" instead of raising.
+    Surface those as warnings in the log so silent gaps are visible.
+    """
+    if result is None:
+        return True
+    if isinstance(result, str):
+        s = result.strip().lower()
+        if not s:
+            return True
+        for needle in (
+            "no finnhub", "no ibkr", "no fred", "no alpha", "no yfin",
+            "no fundamentals", "no news found", "no insider transactions",
+            "no balance sheet", "no cash flow", "no income statement",
+            "no data", "error retrieving", "error fetching",
+            "is not set", "could not connect",
+        ):
+            if needle in s:
+                return True
+    return False
 
 # Tools organized by category
 TOOLS_CATEGORIES = {
@@ -188,12 +214,19 @@ def get_vendor(category: str, method: str = None) -> str:
     return config.get("data_vendors", {}).get(category, "default")
 
 def route_to_vendor(method: str, *args, **kwargs):
-    """Route method calls to appropriate vendor implementation with fallback support."""
+    """Route method calls to appropriate vendor implementation with fallback support.
+
+    Every attempt — success, empty result, rate-limit fallback, hard failure —
+    is logged to ``<results_dir>/dataflows.log`` (see ``_log.py``).
+    """
+    log = get_logger()
+    arg_repr = fmt_args(args, kwargs)
     category = get_category_for_method(method)
     vendor_config = get_vendor(category, method)
     primary_vendors = [v.strip() for v in vendor_config.split(',')]
 
     if method not in VENDOR_METHODS:
+        log.error("%s(%s): unsupported method", method, arg_repr)
         raise ValueError(f"Method '{method}' not supported")
 
     # Build fallback chain: primary vendors first, then remaining available vendors
@@ -203,16 +236,44 @@ def route_to_vendor(method: str, *args, **kwargs):
         if vendor not in fallback_vendors:
             fallback_vendors.append(vendor)
 
+    last_error: Exception | None = None
     for vendor in fallback_vendors:
         if vendor not in VENDOR_METHODS[method]:
             continue
 
         vendor_impl = VENDOR_METHODS[method][vendor]
         impl_func = vendor_impl[0] if isinstance(vendor_impl, list) else vendor_impl
+        log.info("%s(%s) via %s: dispatching", method, arg_repr, vendor)
 
         try:
-            return impl_func(*args, **kwargs)
-        except AlphaVantageRateLimitError:
-            continue  # Only rate limits trigger fallback
+            result = impl_func(*args, **kwargs)
+        except AlphaVantageRateLimitError as e:
+            log.warning(
+                "%s(%s) via %s: rate-limit/quota — %s: %s; falling back to next vendor",
+                method, arg_repr, vendor, type(e).__name__, e,
+            )
+            last_error = e
+            continue
+        except Exception as e:
+            log.error(
+                "%s(%s) via %s: failed — %s: %s",
+                method, arg_repr, vendor, type(e).__name__, e,
+                exc_info=True,
+            )
+            raise
 
+        if _looks_empty(result):
+            preview = (str(result)[:200] if result else "<None>").replace("\n", " ")
+            log.warning(
+                "%s(%s) via %s: empty/no-data response — preview: %s",
+                method, arg_repr, vendor, preview,
+            )
+        else:
+            log.info(
+                "%s(%s) via %s: ok (%d chars)",
+                method, arg_repr, vendor, len(str(result)),
+            )
+        return result
+
+    log.error("%s(%s): all vendors exhausted; last_error=%r", method, arg_repr, last_error)
     raise RuntimeError(f"No available vendor for '{method}'")
