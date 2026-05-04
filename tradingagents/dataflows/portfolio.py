@@ -1,37 +1,53 @@
 """Personal portfolio data vendor.
 
-Reads the user's actual holdings from ``~/.tradingagents/portfolio.yaml`` and
-formats them into context strings the LLM can consume. Lets the trader and
-risk-management agents reason about a recommendation in light of what the
-user already owns + how much buying power they have for new US positions.
+Sources the user's actual holdings + cash and formats them into context
+strings the LLM can consume. Lets the trader and risk-management agents
+reason about a recommendation in light of what the user already owns + how
+much buying power they have for new US positions.
 
-Multi-currency aware — covers IBKR-style accounts that hold both AUD and USD
-cash and trade across ASX + US exchanges from a single account. The framework
-itself only analyzes US tickers (per `dev` branch scope), but the trader needs
-to know USD buying power, which depends on FX-convertible AUD cash.
+File-based — TradingAgents itself does not talk to any broker. Sync
+positions from your broker (IBKR Flex Query, Schwab/Fidelity CSV export,
+manual edit) into the two files below. Designed so a separate cron-driven
+ETL repo can keep them current without coupling broker logic to this
+analysis engine.
 
-Schema (~/.tradingagents/portfolio.yaml):
+Two files, both at ``~/.tradingagents/`` by default. Override the directory
+with ``TRADINGAGENTS_PORTFOLIO_DIR``, or each path individually with
+``TRADINGAGENTS_POSITIONS_PATH`` / ``TRADINGAGENTS_PORTFOLIO_PATH``.
 
-    base_currency: USD          # used for totals; default USD
-    cash:                       # dict-by-currency OR legacy single number
-      USD: 5000                 # native USD on the broker
-      AUD: 50000                # AUD that can be FX-converted to USD
-    holdings:                   # optional, omit if cash-only
-      NVDA:
-        shares: 100
-        cost_basis: 135.50      # per share, all-in average
-        currency: USD           # default = base_currency
-        purchased: 2024-08-15   # optional ISO date, freeform note
+``positions.csv`` — current snapshot, IBKR-Flex-Query-style columns::
 
-Backward compatible: `cash: 25000` still works (treated as USD).
+    symbol,quantity,avg_cost,currency,as_of
+    NVDA,100,135.50,USD,2026-05-04
+    VAS.AX,500,92.30,AUD,2026-05-04
 
-Missing file → returns an empty-portfolio note (does not error). The agent
-graph still runs, the trader just gets "no positions on file" instead of
-position-aware context.
+Required columns: ``symbol``, ``quantity``, ``avg_cost``. Optional:
+``currency`` (default = base_currency), ``as_of`` (informational note —
+the FILE MTIME drives the staleness check, not this column). If the file
+is older than 48h, summary output prepends a "data is stale, re-sync from
+broker" warning so the trader knows to refresh before acting.
+
+``portfolio.yaml`` — cash + base_currency only::
+
+    base_currency: USD
+    cash:
+      USD: 5000
+      AUD: 50000
+
+Either file is independently optional. Missing both → empty-portfolio note
+(does not error, agent graph still runs). Legacy ``holdings:`` block in
+YAML is still tolerated as a fallback if positions.csv is missing.
+
+Multi-currency aware — covers IBKR-style accounts holding both AUD and USD
+cash and trading across ASX + US exchanges. The framework itself only
+analyzes US tickers, but the trader needs to know USD buying power, which
+depends on FX-convertible AUD cash (yfinance ``AUDUSD=X`` spot at runtime).
 """
 from __future__ import annotations
 
+import csv
 import os
+import time
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
@@ -42,49 +58,166 @@ import yfinance as yf
 from ._log import get_logger
 
 
-def _portfolio_path() -> Path:
-    """Resolve YAML location. Override via TRADINGAGENTS_PORTFOLIO_PATH env."""
+# Beyond this age (positions.csv mtime), summary output prepends a stale-data
+# warning to the LLM context. Generous default for months-pace trading;
+# override by editing this constant if you sync intra-day.
+_STALE_HOURS = 48
+
+
+def _portfolio_dir() -> Path:
+    custom = os.getenv("TRADINGAGENTS_PORTFOLIO_DIR")
+    if custom:
+        return Path(custom).expanduser()
+    return Path(os.path.expanduser("~")) / ".tradingagents"
+
+
+def _yaml_path() -> Path:
     custom = os.getenv("TRADINGAGENTS_PORTFOLIO_PATH")
     if custom:
         return Path(custom).expanduser()
-    return Path(os.path.expanduser("~")) / ".tradingagents" / "portfolio.yaml"
+    return _portfolio_dir() / "portfolio.yaml"
+
+
+def _positions_path() -> Path:
+    custom = os.getenv("TRADINGAGENTS_POSITIONS_PATH")
+    if custom:
+        return Path(custom).expanduser()
+    return _portfolio_dir() / "positions.csv"
 
 
 def _normalize_cash(raw) -> dict[str, float]:
-    """Accept legacy `cash: 50000` (= USD) or dict `cash: {USD: x, AUD: y}`."""
-    if isinstance(raw, dict):
-        return {k.upper(): float(v or 0) for k, v in raw.items() if v is not None}
-    if raw is None or raw == 0:
+    """Parse ``cash: {USD: x, AUD: y}`` dict-by-currency."""
+    if not isinstance(raw, dict):
         return {}
-    return {"USD": float(raw)}  # legacy single number
+    return {k.upper(): float(v or 0) for k, v in raw.items() if v is not None}
 
 
-def _load_portfolio() -> dict:
-    """Parse the YAML. Returns an empty-shape dict if file missing/malformed."""
+def _load_yaml() -> dict:
+    """Read cash + base_currency from portfolio.yaml. Holdings field still
+    tolerated as fallback if positions.csv is missing."""
     log = get_logger()
-    path = _portfolio_path()
-    empty = {
-        "cash_by_ccy": {},
-        "holdings": {},
-        "base_currency": "USD",
-        "_path": str(path),
-    }
+    path = _yaml_path()
+    blank = {"cash_by_ccy": {}, "base_currency": "USD", "holdings": {}, "_present": False}
     if not path.exists():
-        log.info("portfolio: no file at %s", path)
-        return empty
+        return blank
     try:
         with path.open("r", encoding="utf-8") as f:
             data = yaml.safe_load(f) or {}
     except Exception as e:
         log.warning("portfolio: failed to parse %s — %s", path, e)
-        return empty
-
+        return blank
     return {
         "cash_by_ccy": _normalize_cash(data.get("cash")),
         "base_currency": (data.get("base_currency") or "USD").upper(),
         "holdings": data.get("holdings", {}) or {},
-        "_path": str(path),
+        "_present": True,
     }
+
+
+def _load_positions_csv() -> tuple[dict | None, float | None]:
+    """Read positions.csv → (holdings dict, file mtime).
+
+    Returns (None, None) if file missing or unreadable. Skips zero-quantity
+    rows and rows with unparseable quantity.
+    """
+    log = get_logger()
+    path = _positions_path()
+    if not path.exists():
+        return None, None
+    try:
+        holdings: dict[str, dict] = {}
+        with path.open("r", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                sym = (row.get("symbol") or "").strip().upper()
+                if not sym or sym.startswith("#"):
+                    continue
+                try:
+                    qty = float(row.get("quantity") or 0)
+                except ValueError:
+                    log.warning("portfolio: bad quantity for %s in positions.csv", sym)
+                    continue
+                if qty == 0:
+                    continue
+                try:
+                    cost = float(row.get("avg_cost") or 0)
+                except ValueError:
+                    cost = 0.0
+                ccy = (row.get("currency") or "").strip().upper() or None
+                holdings[sym] = {
+                    "shares": qty,
+                    "cost_basis": cost,
+                    "currency": ccy,  # None → resolved to base_currency in _load_portfolio
+                    "purchased": (row.get("as_of") or "").strip() or None,
+                }
+        return holdings, path.stat().st_mtime
+    except Exception as e:
+        log.warning("portfolio: failed to read %s — %s", path, e)
+        return None, None
+
+
+def _load_portfolio() -> dict:
+    """Combine YAML (cash + base_ccy) with positions.csv (holdings).
+
+    Source priority for holdings: positions.csv > yaml.holdings (legacy) > empty.
+    Cash + base_currency always come from yaml.
+    """
+    log = get_logger()
+    yaml_data = _load_yaml()
+    csv_holdings, csv_mtime = _load_positions_csv()
+    base = yaml_data["base_currency"]
+
+    if csv_holdings is not None:
+        holdings = csv_holdings
+        source = "csv+yaml" if yaml_data["_present"] else "csv"
+        path_note = (
+            f"{_positions_path()} + {_yaml_path()}"
+            if yaml_data["_present"] else str(_positions_path())
+        )
+    elif yaml_data["_present"] and yaml_data["holdings"]:
+        holdings = yaml_data["holdings"]
+        source = "yaml-legacy"
+        path_note = str(_yaml_path())
+    elif yaml_data["_present"]:
+        holdings = {}
+        source = "yaml"  # cash-only
+        path_note = str(_yaml_path())
+    else:
+        holdings = {}
+        source = "empty"
+        path_note = str(_yaml_path())
+        log.info("portfolio: no positions.csv or portfolio.yaml — running empty")
+
+    # Resolve None currencies (CSV row with no currency column) to base_currency.
+    for h in holdings.values():
+        if h.get("currency") is None:
+            h["currency"] = base
+
+    stale_hours = None
+    if csv_mtime is not None:
+        age = (time.time() - csv_mtime) / 3600.0
+        if age > _STALE_HOURS:
+            stale_hours = age
+
+    return {
+        "cash_by_ccy": yaml_data["cash_by_ccy"],
+        "base_currency": base,
+        "holdings": holdings,
+        "_path": path_note,
+        "_source": source,
+        "_stale_hours": stale_hours,
+    }
+
+
+def _stale_note(p: dict) -> str:
+    """Stale-data warning prepended to summary output if positions.csv is old."""
+    h = p.get("_stale_hours")
+    if h is None:
+        return ""
+    return (
+        f"> ⚠ **Portfolio data is {h/24:.1f}d stale** — positions.csv last "
+        f"updated {h:.1f}h ago (threshold {_STALE_HOURS}h). Re-sync from "
+        f"broker before sizing any trade off these numbers.\n\n"
+    )
 
 
 @lru_cache(maxsize=64)
@@ -221,8 +354,10 @@ def get_portfolio_summary(
     base = p["base_currency"]
     cash_by_ccy = p["cash_by_ccy"]
     holdings = p["holdings"]
+    src_note = f"_Source: {p['_source']} ({p['_path']})_"
     bp = _compute_buying_power(cash_by_ccy, base)
     cash_total_base = bp["total"]
+    stale = _stale_note(p)
 
     if not holdings:
         if cash_total_base > 0 or cash_by_ccy:
@@ -230,7 +365,9 @@ def get_portfolio_summary(
             five_pct = bp["total"] * 0.05
             ten_pct = bp["total"] * 0.10
             return (
+                f"{stale}"
                 f"## My Portfolio (as of {curr_date or 'latest'})\n"
+                f"{src_note}\n"
                 f"- Total portfolio value: ~${cash_total_base:,.0f} {base} "
                 f"(100% cash, no holdings)\n"
                 f"- Cash by currency:\n" + "\n".join(cash_lines) + "\n"
@@ -238,13 +375,15 @@ def get_portfolio_summary(
                 + _format_buying_power(bp, base) + "\n\n"
                 f"_No positions held. Any BUY on a US ticker opens a new "
                 f"position sized out of available {base} buying power. "
-                f"Foreign-currency cash requires FX conversion (IBKR "
+                f"Foreign-currency cash requires FX conversion (broker "
                 f"auto-converts at spot). Sizing matters — 5% of buying power "
                 f"≈ ${five_pct:,.0f} {base}, 10% ≈ ${ten_pct:,.0f} {base}._"
             )
         return (
+            f"{stale}"
             f"## My Portfolio\n"
-            f"_No positions or cash on file at {p['_path']}_. "
+            f"{src_note}\n"
+            f"_No positions or cash on file_. "
             f"Treat this analysis as a clean-slate position decision."
         )
 
@@ -255,7 +394,9 @@ def get_portfolio_summary(
     portfolio_value = total_equity_base + cash_total_base
 
     out = [
+        stale.rstrip() if stale else None,
         f"## My Portfolio (as of {curr_date or 'latest prices'})",
+        src_note,
         f"- Total portfolio value: ~${portfolio_value:,.0f} {base} "
         f"(equity ${total_equity_base:,.0f} + cash ${cash_total_base:,.0f})",
         f"- Equity unrealized P&L: ${total_pnl:,.0f} {base}",
@@ -280,7 +421,7 @@ def get_portfolio_summary(
             f"| {r['ticker']} | {r['currency']} | {r['shares']:.0f} | ${r['cost_basis']:.2f} | "
             f"{last_s} | {mv_n} | {mv_b} | {pct_eq:.1f}% | {pnl_s} |"
         )
-    return "\n".join(out)
+    return "\n".join(line for line in out if line is not None)
 
 
 def get_position(
@@ -297,11 +438,13 @@ def get_position(
     p = _load_portfolio()
     base = p["base_currency"]
     cash_by_ccy = p["cash_by_ccy"]
+    src_note = f"_Source: {p['_source']} ({p['_path']})_"
+    stale = _stale_note(p)
     rows = _enrich(p["holdings"], base)
     pos = next((r for r in rows if r["ticker"] == sym), None)
 
     # Buying power should be quoted in the currency the ticker trades in
-    # (e.g. NVDA → USD, VAS.AX → AUD). For a single IBKR account holding
+    # (e.g. NVDA → USD, VAS.AX → AUD). For a single broker account holding
     # multi-currency cash, this lets the trader see the right native total.
     target_ccy = _ticker_currency(sym, default=base)
     bp = _compute_buying_power(cash_by_ccy, target_ccy)
@@ -312,7 +455,9 @@ def get_position(
 
     if pos is None:
         return (
+            f"{stale}"
             f"## My Position in {sym}\n"
+            f"{src_note}\n"
             f"_No existing position_. A BUY here would be opening a new position; "
             f"a SELL is non-applicable.\n"
             f"\n### {target_ccy} Buying Power for {sym}\n"
@@ -328,7 +473,9 @@ def get_position(
     pct_s = f"{pos['unrealized_pct']:+.1f}%" if pos["last_price"] is not None else "n/a"
 
     out = [
+        stale.rstrip() if stale else None,
         f"## My Position in {sym} (as of {curr_date or 'latest prices'})",
+        src_note,
         f"- Shares held: {pos['shares']:.0f}",
         f"- Cost basis: ${pos['cost_basis']:.2f} {pos['currency']}/share",
         f"- Last price: {last_s} {pos['currency']}",
@@ -346,4 +493,4 @@ def get_position(
         f"\n_Decision frame: any BUY here adds to an existing {pct_eq:.1f}% equity stake; "
         f"any SELL trims/closes that stake._"
     )
-    return "\n".join(out)
+    return "\n".join(line for line in out if line is not None)

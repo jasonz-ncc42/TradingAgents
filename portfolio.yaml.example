@@ -1,40 +1,26 @@
-# Personal portfolio for the TradingAgents trader / risk-manager context.
+# Personal portfolio CONFIG (cash + base currency only).
 #
-# Copy to ~/.tradingagents/portfolio.yaml and edit. The trader pre-flight
-# reads this on every run; missing file → analysts see "no positions on file"
-# and treat the analysis as clean-slate.
+# Positions live in a SEPARATE file: ~/.tradingagents/positions.csv
+# (designed so an external cron job can sync IBKR / Schwab / Fidelity etc.
+# without coupling broker logic to this analysis engine.)
 #
-# Multi-currency aware — fits IBKR-style accounts holding both AUD and USD
-# cash and trading across ASX + US from a single account. The framework
-# only ANALYZES US tickers, but tracks AUD cash so the trader can compute
-# realistic USD buying power (FX-converted at spot via yfinance AUDUSD=X).
+# See positions.csv.example for the positions-file format.
 #
-# Override the path with TRADINGAGENTS_PORTFOLIO_PATH env var.
+# Copy this file to ~/.tradingagents/portfolio.yaml and edit. Override the
+# directory with TRADINGAGENTS_PORTFOLIO_DIR, or this exact path with
+# TRADINGAGENTS_PORTFOLIO_PATH.
+#
+# Both files are independently optional. Missing both → trader sees an
+# empty-portfolio note and treats the analysis as a clean-slate decision.
 
 base_currency: USD          # totals reported in this currency
 
-# `cash` accepts either a single number (legacy = USD) or a dict-by-currency.
+# `cash` is a dict keyed by ISO currency code.
+# Multi-currency aware — IBKR-style accounts holding AUD + USD cash get
+# accurate USD buying power via spot FX (yfinance AUDUSD=X) at runtime.
 cash:
-  USD: 0                    # native USD on the broker (instant US buying power)
-  AUD: 50000                # AUD on IBKR — auto-converts at spot when buying US tickers
+  USD: 0                    # native USD (instant US buying power)
+  AUD: 50000                # AUD on broker — auto-converts when buying US
 
-# Optional. Each holding can carry a `currency` (defaults to base_currency).
-# US holdings are what the framework analyzes; AU holdings (if any) are
-# tracked here for portfolio totals but the agents won't analyze them.
-holdings: {}
-
-# Example with positions:
-#
-# holdings:
-#   NVDA:
-#     shares: 100
-#     cost_basis: 135.50      # per share, in this holding's currency
-#     currency: USD           # default = base_currency, omit if same
-#     purchased: 2024-08-15   # optional ISO date / freeform note
-#   SOXX:
-#     shares: 50
-#     cost_basis: 220.00
-#   VAS.AX:                   # ASX passive holding — informational only
-#     shares: 250
-#     cost_basis: 95.00
-#     currency: AUD
+# Legacy: a `holdings:` block here still works as a fallback if
+# positions.csv does not exist. Prefer positions.csv for new setups.

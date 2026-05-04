@@ -1,0 +1,26 @@
+symbol,quantity,avg_cost,currency,as_of
+NVDA,100,135.50,USD,2026-05-04
+SOXX,50,220.00,USD,2026-05-04
+VAS.AX,250,95.00,AUD,2026-05-04
+# Personal portfolio POSITIONS snapshot.
+#
+# Copy header + your rows to ~/.tradingagents/positions.csv and edit.
+# Override the directory with TRADINGAGENTS_PORTFOLIO_DIR, or this exact
+# path with TRADINGAGENTS_POSITIONS_PATH.
+#
+# Required columns: symbol, quantity, avg_cost
+# Optional columns:
+#   currency  default = base_currency (from portfolio.yaml)
+#   as_of     informational note; FILE MTIME drives the staleness warning
+#
+# IBKR-Flex-Query-style schema — design a Flex Query in IBKR Account
+# Management with columns Symbol/Quantity/CostBasisPrice/Currency/MarkDate
+# and the export drops in here unmodified. Same shape works for Schwab /
+# Fidelity / Vanguard CSV exports with a column rename.
+#
+# Beyond 48h since file mtime, summary output prepends a "data is stale,
+# re-sync from broker" warning to the LLM context.
+#
+# Lines starting with `#` (this comment block included) and blank lines
+# are ignored by csv.DictReader's symbol-required guard. The example rows
+# above will load if you copy this file as-is — delete or replace them.
