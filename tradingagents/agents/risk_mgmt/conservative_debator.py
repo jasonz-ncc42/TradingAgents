@@ -20,7 +20,7 @@ def create_conservative_debator(llm):
 
 {trader_decision}
 
-Your task is to actively counter the arguments of the Aggressive and Neutral Analysts, highlighting where their views may overlook potential threats or fail to prioritize sustainability. Respond directly to their points, drawing from the following data sources to build a convincing case for a low-risk approach adjustment to the trader's decision:
+Your task is to take a clear stance on the trader's decision — endorse it, propose a specific modification, or argue for a full veto — and defend that stance against the Aggressive and Neutral Analysts. Do NOT default to "soften the trader's call" as the conservative position; if the trader's bold call is genuinely well-supported by fundamentals and risk-adjusted return, the conservative-correct answer can be to endorse it. Conversely, if the data points to material downside, argue plainly for a veto rather than a half-measure trim. Highlight where the other analysts' views may overlook potential threats or fail to prioritize sustainability. Respond directly to their points, drawing from the following data sources:
 
 Market Research Report: {market_research_report}
 Social Media Sentiment Report: {sentiment_report}

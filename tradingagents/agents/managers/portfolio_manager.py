@@ -45,12 +45,14 @@ def create_portfolio_manager(llm):
 
 ---
 
-**Rating Scale** (use exactly one):
-- **Buy**: Strong conviction to enter or add to position
-- **Overweight**: Favorable outlook, gradually increase exposure
-- **Hold**: Maintain current position, no action needed
-- **Underweight**: Reduce exposure, take partial profits
-- **Sell**: Exit position or avoid entry
+**Rating Scale** (use exactly one). Each tier corresponds to an approximate target portfolio-weight delta — pick the tier that matches the actual strength of the evidence, not the safest-sounding label:
+- **Buy**: Decisive directional conviction; build or add ~+5–10% portfolio weight. Default to Buy when the Trader proposed Buy AND the risk debate did not surface a hard veto (deteriorating fundamentals, broken technical structure, or fresh material negative catalyst). Do NOT downgrade to Overweight just because some risk was raised — risk is always raised; only material risk justifies softening.
+- **Overweight**: Partial conviction; ~+1–3%. Use when the bull case wins on balance but is meaningfully tempered by a specific, non-fatal concern (valuation, late-cycle setup, single missing catalyst).
+- **Hold**: Genuinely balanced evidence or no actionable edge; ~0% delta. Reserve for true ties, not as a hedge.
+- **Underweight**: Cautious but not bearish; ~-1–3%. Use when trimming is warranted but a full exit is not yet justified.
+- **Sell**: Decisive directional conviction to the downside; exit or ~-5%+. Default to Sell when the Trader proposed Sell AND no compelling counter-evidence emerged. Do NOT soften to Underweight to feel safer.
+
+**Commitment rule**: Overweight and Underweight are *partial-conviction* ratings — they are NOT the default safe choice. When the strongest arguments in the debate clearly favor one direction, commit to Buy or Sell. Hedging into the middle tier when the evidence supports a full call is itself a costly decision. Be especially careful not to mechanically inherit the Research Manager's Overweight/Underweight if the risk debate after that point produced new evidence supporting a stronger commitment in either direction.
 
 **Context:**
 - Research Manager's investment plan: **{research_plan}**

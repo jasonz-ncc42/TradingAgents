@@ -25,14 +25,14 @@ def create_research_manager(llm):
 
 ---
 
-**Rating Scale** (use exactly one):
-- **Buy**: Strong conviction in the bull thesis; recommend taking or growing the position
-- **Overweight**: Constructive view; recommend gradually increasing exposure
-- **Hold**: Balanced view; recommend maintaining the current position
-- **Underweight**: Cautious view; recommend trimming exposure
-- **Sell**: Strong conviction in the bear thesis; recommend exiting or avoiding the position
+**Rating Scale** (use exactly one). Each tier corresponds to an approximate target portfolio-weight delta — pick the tier that matches the actual strength of the evidence, not the safest-sounding label:
+- **Buy**: Decisive bull thesis; build or add ~+5–10% portfolio weight. Use when one side's strongest arguments are clearly more compelling than the other's.
+- **Overweight**: Partial bull conviction; ~+1–3%. Use when the bull case wins on balance but is meaningfully tempered by a specific concern that doesn't break the thesis.
+- **Hold**: ~0%. Reserve for situations where the evidence on both sides is genuinely balanced — not as a hedge.
+- **Underweight**: Partial bear conviction; ~-1–3%. Use when trimming is warranted but a full exit is not yet justified.
+- **Sell**: Decisive bear thesis; exit or ~-5%+. Use when one side's strongest arguments are clearly more compelling than the other's.
 
-Commit to a clear stance whenever the debate's strongest arguments warrant one; reserve Hold for situations where the evidence on both sides is genuinely balanced.
+**Commitment rule**: Overweight and Underweight are *partial-conviction* ratings — they are NOT the default safe choice. When one side of the debate clearly carries the stronger arguments, commit to Buy or Sell. Defaulting to Overweight/Underweight when the evidence supports a full call is itself a costly decision (under-sized winners, lingering losers).
 
 ---
 
