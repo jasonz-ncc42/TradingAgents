@@ -54,6 +54,15 @@ def create_portfolio_manager(llm):
 
 **Commitment rule**: Overweight and Underweight are *partial-conviction* ratings — they are NOT the default safe choice. When the strongest arguments in the debate clearly favor one direction, commit to Buy or Sell. Hedging into the middle tier when the evidence supports a full call is itself a costly decision. Be especially careful not to mechanically inherit the Research Manager's Overweight/Underweight if the risk debate after that point produced new evidence supporting a stronger commitment in either direction.
 
+**Position Management Plan** — every decision MUST specify the following with concrete numbers, not narrative hand-waving. These map to the structured output fields and must be internally consistent with the rating:
+
+1. **Target weight delta** (`target_weight_delta`): the change to portfolio weight, with sign and unit (e.g. '+2%', '+5–10%', '0%', '-1–3%', '-5% / exit'). Must match the rating band defined above.
+2. **Entry strategy** (`entry_strategy`): a concrete execution plan with price levels — e.g. 'Initiate ~1% near 200SMA $187; add 1% on close above 10EMA $203; do not chase above $215.' If Hold/Sell, describe the wait conditions or exit mechanics. Phrases like 'gradually add' without prices are NOT acceptable.
+3. **Risk triggers** (`risk_triggers`): the specific events that would force re-evaluation, trimming, or exit — e.g. 'Hard re-evaluation on weekly close below $182; stop adding if next earnings misses on revenue or guides below consensus; revisit if HY OAS widens by >75bp.' Include at least one price-based trigger and one fundamental/macro trigger when both are relevant.
+4. **Optional but encouraged**: `price_target` (single upside number), `stop_loss` (single hard-stop price when one technical level cleanly defines invalidation), `time_horizon` (e.g. '3-6 months').
+
+The Trader's proposal already contains entry-price / stop-loss / position-sizing fields — use them as anchors, then refine based on the risk debate. Do NOT contradict the Trader's price levels without explicitly stating why.
+
 **Context:**
 - Research Manager's investment plan: **{research_plan}**
 - Trader's transaction proposal: **{trader_plan}**

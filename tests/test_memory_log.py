@@ -92,6 +92,9 @@ def _structured_pm_llm(captured: dict, decision: PortfolioDecision | None = None
             rating=PortfolioRating.HOLD,
             executive_summary="Hold the position; await catalyst.",
             investment_thesis="Balanced view; neither side carried the debate.",
+            target_weight_delta="0%",
+            entry_strategy="No action; revisit on next earnings or break of $200.",
+            risk_triggers="Re-evaluate if weekly close below $185 or guidance miss next quarter.",
         )
     structured = MagicMock()
     structured.invoke.side_effect = lambda prompt: (
@@ -616,7 +619,11 @@ class TestPortfolioManagerInjection:
             rating=PortfolioRating.OVERWEIGHT,
             executive_summary="Build position gradually over the next two weeks.",
             investment_thesis="AI capex cycle remains intact; institutional flows constructive.",
+            target_weight_delta="+1-3%",
+            entry_strategy="Initiate ~1% near 200SMA $187; add another 1% on close above 10EMA $203.",
+            risk_triggers="Stop adding on weekly close below $182; reassess on guidance miss next earnings.",
             price_target=215.0,
+            stop_loss=180.0,
             time_horizon="3-6 months",
         )
         llm = _structured_pm_llm(captured, decision)
@@ -624,9 +631,13 @@ class TestPortfolioManagerInjection:
         result = pm_node(_make_pm_state())
         md = result["final_trade_decision"]
         assert "**Rating**: Overweight" in md
+        assert "**Target Weight Δ**: +1-3%" in md
         assert "**Executive Summary**: Build position gradually" in md
         assert "**Investment Thesis**: AI capex cycle" in md
+        assert "**Entry Strategy**: Initiate ~1% near 200SMA" in md
+        assert "**Risk Triggers**: Stop adding on weekly close below" in md
         assert "**Price Target**: 215.0" in md
+        assert "**Stop Loss**: 180.0" in md
         assert "**Time Horizon**: 3-6 months" in md
 
     def test_pm_falls_back_to_freetext_when_structured_unavailable(self):

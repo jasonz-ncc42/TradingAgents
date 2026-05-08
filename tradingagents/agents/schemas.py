@@ -185,8 +185,10 @@ class PortfolioDecision(BaseModel):
     )
     executive_summary: str = Field(
         description=(
-            "A concise action plan covering entry strategy, position sizing, "
-            "key risk levels, and time horizon. Two to four sentences."
+            "A concise action plan summarising the rating, target weight delta, "
+            "entry approach, and key risk triggers. Two to four sentences. "
+            "Detailed numbers belong in the structured fields below — keep this "
+            "section narrative."
         ),
     )
     investment_thesis: str = Field(
@@ -196,9 +198,43 @@ class PortfolioDecision(BaseModel):
             "incorporate them; otherwise rely solely on the current analysis."
         ),
     )
+    target_weight_delta: str = Field(
+        description=(
+            "Required. The target change to the position's portfolio weight, "
+            "consistent with the rating: Buy ≈ '+5–10%', Overweight ≈ '+1–3%', "
+            "Hold = '0%', Underweight ≈ '-1–3%', Sell ≈ '-5%+ / exit'. "
+            "May be a precise number (e.g. '+2%') or a range; must include sign "
+            "and unit."
+        ),
+    )
+    entry_strategy: str = Field(
+        description=(
+            "Required. Concrete execution plan with specific price levels where "
+            "available — e.g. 'Initiate 1% near 200SMA ~$187; add 1% on close "
+            "above 10EMA ~$203; do not chase above $215.' For Hold/Sell, describe "
+            "the wait-or-exit mechanics. Avoid vague phrases like 'gradually add'."
+        ),
+    )
+    risk_triggers: str = Field(
+        description=(
+            "Required. Specific conditions that would force re-evaluation, "
+            "trimming, or full exit — e.g. 'Hard stop on weekly close below "
+            "$182; stop adding if next earnings misses on revenue or guides "
+            "below consensus; revisit if HY OAS widens by >75bp.' At least one "
+            "price-based and one fundamental/macro trigger when relevant."
+        ),
+    )
     price_target: Optional[float] = Field(
         default=None,
-        description="Optional target price in the instrument's quote currency.",
+        description="Optional upside target price in the instrument's quote currency.",
+    )
+    stop_loss: Optional[float] = Field(
+        default=None,
+        description=(
+            "Optional hard-stop price in the instrument's quote currency. Use when "
+            "a single technical level cleanly defines downside invalidation; use "
+            "the risk_triggers field for narrative or multi-condition stops."
+        ),
     )
     time_horizon: Optional[str] = Field(
         default=None,
@@ -217,12 +253,20 @@ def render_pm_decision(decision: PortfolioDecision) -> str:
     parts = [
         f"**Rating**: {decision.rating.value}",
         "",
+        f"**Target Weight Δ**: {decision.target_weight_delta}",
+        "",
         f"**Executive Summary**: {decision.executive_summary}",
         "",
         f"**Investment Thesis**: {decision.investment_thesis}",
+        "",
+        f"**Entry Strategy**: {decision.entry_strategy}",
+        "",
+        f"**Risk Triggers**: {decision.risk_triggers}",
     ]
     if decision.price_target is not None:
         parts.extend(["", f"**Price Target**: {decision.price_target}"])
+    if decision.stop_loss is not None:
+        parts.extend(["", f"**Stop Loss**: {decision.stop_loss}"])
     if decision.time_horizon:
         parts.extend(["", f"**Time Horizon**: {decision.time_horizon}"])
     return "\n".join(parts)
