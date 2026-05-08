@@ -24,15 +24,6 @@ from .portfolio import (
     get_portfolio_summary as get_personal_portfolio_summary,
     get_position as get_personal_position,
 )
-from .ibkr import (
-    get_stock as get_ibkr_stock,
-    get_fundamentals as get_ibkr_fundamentals,
-    get_balance_sheet as get_ibkr_balance_sheet,
-    get_cashflow as get_ibkr_cashflow,
-    get_income_statement as get_ibkr_income_statement,
-    get_news as get_ibkr_news,
-    get_estimate_revisions as get_ibkr_estimate_revisions,
-)
 from .yfinance_news import get_news_yfinance, get_global_news_yfinance
 from .alpha_vantage import (
     get_stock as get_alpha_vantage_stock,
@@ -73,7 +64,7 @@ def _looks_empty(result) -> bool:
             return True
         s = s_raw.lower()
         for needle in (
-            "no finnhub", "no ibkr", "no fred", "no alpha", "no yfin",
+            "no finnhub", "no fred", "no alpha", "no yfin",
             "no fundamentals", "no news found", "no insider transactions",
             "no balance sheet", "no cash flow", "no income statement",
             "no data", "error retrieving", "error fetching",
@@ -145,7 +136,6 @@ VENDOR_LIST = [
     "alpha_vantage",
     "fred",
     "finnhub",
-    "ibkr",
     "personal",
 ]
 
@@ -155,7 +145,6 @@ VENDOR_METHODS = {
     "get_stock_data": {
         "alpha_vantage": get_alpha_vantage_stock,
         "yfinance": get_YFin_data_online,
-        "ibkr": get_ibkr_stock,
     },
     # technical_indicators
     "get_indicators": {
@@ -167,29 +156,24 @@ VENDOR_METHODS = {
         "alpha_vantage": get_alpha_vantage_fundamentals,
         "yfinance": get_yfinance_fundamentals,
         "finnhub": get_finnhub_fundamentals,
-        "ibkr": get_ibkr_fundamentals,
     },
     "get_balance_sheet": {
         "alpha_vantage": get_alpha_vantage_balance_sheet,
         "yfinance": get_yfinance_balance_sheet,
-        "ibkr": get_ibkr_balance_sheet,
     },
     "get_cashflow": {
         "alpha_vantage": get_alpha_vantage_cashflow,
         "yfinance": get_yfinance_cashflow,
-        "ibkr": get_ibkr_cashflow,
     },
     "get_income_statement": {
         "alpha_vantage": get_alpha_vantage_income_statement,
         "yfinance": get_yfinance_income_statement,
-        "ibkr": get_ibkr_income_statement,
     },
     # news_data
     "get_news": {
         "alpha_vantage": get_alpha_vantage_news,
         "yfinance": get_news_yfinance,
         "finnhub": get_finnhub_news,
-        "ibkr": get_ibkr_news,
     },
     "get_global_news": {
         "yfinance": get_global_news_yfinance,
@@ -203,7 +187,6 @@ VENDOR_METHODS = {
     # estimate_revisions
     "get_estimate_revisions": {
         "yfinance": get_yfinance_estimate_revisions,
-        "ibkr": get_ibkr_estimate_revisions,
     },
     # macro_data
     "get_macro_regime": {

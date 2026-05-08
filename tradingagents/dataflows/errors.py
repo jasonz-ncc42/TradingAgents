@@ -15,5 +15,4 @@ class VendorFallbackError(Exception):
       - AlphaVantageRateLimitError   (alpha_vantage_common)
       - FinnhubRateLimitError        (finnhub)
       - FinnhubAccessError           (finnhub — 401/403 / paid-tier gate)
-      - IBKRPacingError              (ibkr — historical-data pacing)
     """

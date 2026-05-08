@@ -3,35 +3,16 @@ import os
 _TRADINGAGENTS_HOME = os.path.join(os.path.expanduser("~"), ".tradingagents")
 
 
-def account_mode() -> str:
-    """Return ``'live'`` or ``'paper'`` to segregate logs/reports per broker mode.
-
-    Resolution order:
-      1. ``TRADINGAGENTS_ACCOUNT_MODE`` env (explicit override).
-      2. ``IBKR_PORT`` env: 4001/7496 → live, 4002/7497 → paper.
-      3. Default ``paper`` (safer when neither is set / not using IBKR).
-
-    Used by ``results_dir`` so live and paper runs never share a log folder
-    or per-run report tree.
-    """
-    explicit = (os.getenv("TRADINGAGENTS_ACCOUNT_MODE") or "").lower()
-    if explicit in ("live", "paper"):
-        return explicit
-    if os.getenv("IBKR_PORT") in ("4001", "7496"):
-        return "live"
-    return "paper"
-
-
 DEFAULT_CONFIG = {
     "project_dir": os.path.abspath(os.path.join(os.path.dirname(__file__), ".")),
     "results_dir": os.getenv(
         "TRADINGAGENTS_RESULTS_DIR",
-        os.path.join(_TRADINGAGENTS_HOME, "logs", account_mode()),
+        os.path.join(_TRADINGAGENTS_HOME, "logs"),
     ),
     "data_cache_dir": os.getenv("TRADINGAGENTS_CACHE_DIR", os.path.join(_TRADINGAGENTS_HOME, "cache")),
     "memory_log_path": os.getenv(
         "TRADINGAGENTS_MEMORY_LOG_PATH",
-        os.path.join(_TRADINGAGENTS_HOME, "memory", account_mode(), "trading_memory.md"),
+        os.path.join(_TRADINGAGENTS_HOME, "memory", "trading_memory.md"),
     ),
     # Optional cap on the number of resolved memory log entries. When set,
     # the oldest resolved entries are pruned once this limit is exceeded.
