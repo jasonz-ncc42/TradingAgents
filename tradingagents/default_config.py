@@ -37,6 +37,12 @@ DEFAULT_CONFIG = {
     # the oldest resolved entries are pruned once this limit is exceeded.
     # Pending entries are never pruned. None disables rotation entirely.
     "memory_log_max_entries": None,
+    # Reflection scoring window in TRADING days from trade_date. Used to
+    # compute raw + alpha-vs-SPY return that feeds the memory log REFLECTION.
+    # Should match intended holding horizon: months-pace = 63-126,
+    # long-term = 252. Pending entries auto-resolve once this window of
+    # post-trade price data exists.
+    "reflection_holding_days": 126,
     # LLM settings
     "llm_provider": "openai",
     "deep_think_llm": "gpt-5.4",
