@@ -20,10 +20,14 @@ DEFAULT_CONFIG = {
     "memory_log_max_entries": None,
     # Reflection scoring window in TRADING days from trade_date. Used to
     # compute raw + alpha-vs-SPY return that feeds the memory log REFLECTION.
-    # Should match intended holding horizon: months-pace = 63-126,
-    # long-term = 252. Pending entries auto-resolve once this window of
-    # post-trade price data exists.
-    "reflection_holding_days": 126,
+    # 63 ≈ one quarter — fast enough that pending entries resolve within
+    # a quarter so the memory log actually accumulates feedback, long
+    # enough to span at least one earnings print, short enough to avoid
+    # macro regime shifts dominating the alpha-vs-SPY signal. Reflection
+    # window is intentionally NOT the same as intended holding period —
+    # a thesis usually shows whether it's right within 60-90 days even
+    # if the position is held longer.
+    "reflection_holding_days": 63,
     # LLM settings
     "llm_provider": "openai",
     "deep_think_llm": "gpt-5.4",
