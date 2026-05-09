@@ -56,6 +56,7 @@ import yaml
 import yfinance as yf
 
 from ._log import get_logger
+from . import transactions as _tx
 
 
 # Beyond this age (positions.csv mtime), summary output prepends a stale-data
@@ -220,13 +221,20 @@ def _load_portfolio() -> dict:
         if age > _STALE_HOURS:
             stale_hours = age
 
+    posture = yaml_data.get("posture") or {}
+    tax = yaml_data.get("tax") or {}
+    limits = yaml_data.get("limits") or {}
+    # Compose-only call: returns empty signal bundle if transactions.csv
+    # is missing — keeps this branch safe for first-run / no-broker users.
+    signals = _tx.derive_signals(tax=tax)
     return {
         "cash_by_ccy": yaml_data["cash_by_ccy"],
         "base_currency": base,
         "holdings": holdings,
-        "posture": yaml_data.get("posture") or {},
-        "tax": yaml_data.get("tax") or {},
-        "limits": yaml_data.get("limits") or {},
+        "posture": posture,
+        "tax": tax,
+        "limits": limits,
+        "signals": signals,
         "_path": path_note,
         "_source": source,
         "_stale_hours": stale_hours,
@@ -243,6 +251,142 @@ def _stale_note(p: dict) -> str:
         f"updated {h:.1f}h ago (threshold {_STALE_HOURS}h). Re-sync from "
         f"broker before sizing any trade off these numbers.\n\n"
     )
+
+
+def _format_posture_block(p: dict) -> str:
+    """Posture / phase / deposit-cadence preamble for the LLM.
+
+    Composes a short markdown block telling the trader / PM how to
+    interpret the portfolio numbers. Without this, a fresh build-out
+    account looks identical to a mature single-name-concentrated one,
+    and the PM tends to recommend "trim concentration" when the right
+    answer is "deploy more cash into other names".
+    """
+    posture = p.get("posture") or {}
+    deposit = (p.get("signals") or {}).get("deposit") or {}
+    base = p.get("base_currency", "USD")
+
+    if not posture and not deposit:
+        return ""
+
+    lines: list[str] = ["### Account Posture (declared / derived)"]
+    if posture:
+        phase = posture.get("phase")
+        if phase:
+            lines.append(f"- Phase: **{phase}**")
+        ta = posture.get("target_allocation") or {}
+        if ta:
+            eq = ta.get("equity_pct")
+            cs = ta.get("cash_pct")
+            if eq or cs:
+                lines.append(
+                    f"- Target allocation: {eq or '?'}% equity / "
+                    f"{cs or '?'}% cash"
+                )
+        if posture.get("cash_intent"):
+            lines.append(f"- Cash intent: `{posture['cash_intent']}`")
+        if posture.get("target_holdings"):
+            lines.append(f"- Target holdings count: {posture['target_holdings']}")
+        if posture.get("default_target_weight_pct"):
+            lines.append(
+                f"- Default per-position target weight: "
+                f"{posture['default_target_weight_pct']}%"
+            )
+        if posture.get("max_single_name_pct"):
+            lines.append(
+                f"- Max single-name pct (hard cap): "
+                f"{posture['max_single_name_pct']}%"
+            )
+        if posture.get("notes"):
+            note = str(posture["notes"]).strip().replace("\n", " ")
+            lines.append(f"- Notes: {note}")
+
+    if deposit and deposit.get("total_deposited_to_date"):
+        lines.append(
+            f"- Total deposited to date: "
+            f"~${deposit['total_deposited_to_date']:,.0f} (base ccy)"
+        )
+        win = deposit.get("window_days")
+        if deposit.get("deposit_count_in_window", 0) > 0:
+            lines.append(
+                f"- Deposits in last {win}d: "
+                f"~${deposit['deposits_in_window']:,.0f} across "
+                f"{deposit['deposit_count_in_window']} transfers"
+            )
+        if deposit.get("days_since_last_deposit") is not None:
+            lines.append(
+                f"- Days since last deposit: "
+                f"{deposit['days_since_last_deposit']} "
+                f"({deposit.get('last_deposit_date', '')})"
+            )
+
+    # Decision-framing tail — explicit guidance for the LLM
+    phase = (posture.get("phase") or "").lower() if posture else ""
+    if phase == "build-out":
+        lines.append("")
+        lines.append(
+            "_Account is in **BUILD-OUT** phase — single-name % of equity will "
+            "look inflated until more positions are added. A fresh starter "
+            "position at 15-25% of equity is *expected transitional state*, "
+            "not over-concentration. The natural response is to **add other "
+            "names** to dilute, not to trim the existing one. The 'too "
+            "concentrated' framing applies in steady-state, not build-out._"
+        )
+    elif phase == "wind-down":
+        lines.append("")
+        lines.append(
+            "_Account is in **WIND-DOWN** phase — bias is toward harvesting "
+            "and reducing exposure. New BUYs need a stronger thesis bar than "
+            "in steady-state._"
+        )
+
+    if base:
+        pass  # base used by callers; reserved for future cash-buffer warning
+    return "\n".join(lines) + "\n\n"
+
+
+def _format_position_aging_block(sym: str, signals: dict) -> str:
+    """Per-ticker aging + CGT countdown for get_position output."""
+    aging = (signals or {}).get("aging") or {}
+    cgt = (signals or {}).get("cgt") or {}
+    a = aging.get(sym)
+    c = cgt.get(sym)
+    if not a and not c:
+        return ""
+    lines = ["### Position Aging & Tax"]
+    if a and a.get("first_buy"):
+        lines.append(
+            f"- First buy: {a['first_buy']} "
+            f"({a.get('age_days', '?')} days ago)"
+        )
+        if a.get("buy_count", 0) > 1 or a.get("sell_count", 0) > 0:
+            lines.append(
+                f"- Cumulative tx: {a.get('buy_count', 0)} buys / "
+                f"{a.get('sell_count', 0)} sells; net {a.get('shares_net', 0):.0f} sh"
+            )
+    if c:
+        if c.get("is_long_term"):
+            lines.append(
+                f"- AU CGT status: **long-term** "
+                f"({c['age_days']} days held; ≥{c['lt_threshold_days']}d "
+                f"qualifies for 50% discount)"
+            )
+        else:
+            lines.append(
+                f"- AU CGT countdown: **{c['days_to_long_term']} days** until "
+                f"long-term threshold ({c['lt_threshold_days']}d). A SELL "
+                f"today realises a *short-term* gain at full marginal rate; "
+                f"a SELL after the threshold halves the taxable gain."
+            )
+    if a and a.get("age_days") is not None and a["age_days"] < 30:
+        lines.append("")
+        lines.append(
+            f"_Position is **{a['age_days']} days old** — this is a fresh "
+            "entry, not a mature holding. Reflexive 'trim into strength' "
+            "framing is usually wrong on positions this young; the right "
+            "trigger for a sell is a thesis break, not a price move._"
+        )
+    return "\n".join(lines) + "\n\n"
 
 
 @lru_cache(maxsize=64)
@@ -385,6 +529,7 @@ def get_portfolio_summary(
     bp = _compute_buying_power(cash_by_ccy, base)
     cash_total_base = bp["total"]
     stale = _stale_note(p)
+    posture_block = _format_posture_block(p)
 
     if not holdings:
         if cash_total_base > 0 or cash_by_ccy:
@@ -395,6 +540,7 @@ def get_portfolio_summary(
                 f"{stale}"
                 f"## My Portfolio (as of {curr_date or 'latest'})\n"
                 f"{src_note}\n"
+                f"{posture_block}"
                 f"- Total portfolio value: ~${cash_total_base:,.0f} {base} "
                 f"(100% cash, no holdings)\n"
                 f"- Cash by currency:\n" + "\n".join(cash_lines) + "\n"
@@ -410,6 +556,7 @@ def get_portfolio_summary(
             f"{stale}"
             f"## My Portfolio\n"
             f"{src_note}\n"
+            f"{posture_block}"
             f"_No positions or cash on file_. "
             f"Treat this analysis as a clean-slate position decision."
         )
@@ -424,6 +571,7 @@ def get_portfolio_summary(
         stale.rstrip() if stale else None,
         f"## My Portfolio (as of {curr_date or 'latest prices'})",
         src_note,
+        posture_block.rstrip() if posture_block else None,
         f"- Total portfolio value: ~${portfolio_value:,.0f} {base} "
         f"(equity ${total_equity_base:,.0f} + cash ${cash_total_base:,.0f})",
         f"- Equity unrealized P&L: ${total_pnl:,.0f} {base}",
@@ -467,6 +615,8 @@ def get_position(
     cash_by_ccy = p["cash_by_ccy"]
     src_note = f"_Source: {p['_source']} ({p['_path']})_"
     stale = _stale_note(p)
+    posture_block = _format_posture_block(p)
+    aging_block = _format_position_aging_block(sym, p.get("signals") or {})
     rows = _enrich(p["holdings"], base)
     pos = next((r for r in rows if r["ticker"] == sym), None)
 
@@ -485,6 +635,7 @@ def get_position(
             f"{stale}"
             f"## My Position in {sym}\n"
             f"{src_note}\n"
+            f"{posture_block}"
             f"_No existing position_. A BUY here would be opening a new position; "
             f"a SELL is non-applicable.\n"
             f"\n### {target_ccy} Buying Power for {sym}\n"
@@ -503,6 +654,7 @@ def get_position(
         stale.rstrip() if stale else None,
         f"## My Position in {sym} (as of {curr_date or 'latest prices'})",
         src_note,
+        posture_block.rstrip() if posture_block else None,
         f"- Shares held: {pos['shares']:.0f}",
         f"- Cost basis: ${pos['cost_basis']:.2f} {pos['currency']}/share",
         f"- Last price: {last_s} {pos['currency']}",
@@ -512,6 +664,11 @@ def get_position(
     ]
     if pos.get("purchased_on"):
         out.append(f"- Purchased: {pos['purchased_on']}")
+    if pos.get("target_weight_pct"):
+        out.append(f"- Target weight: {pos['target_weight_pct']}% (declared)")
+    if aging_block:
+        out.append("")
+        out.append(aging_block.rstrip())
     out.append(
         f"\n### {target_ccy} Buying Power (additional, for sizing a BUY-add)\n"
         + _format_buying_power(bp, target_ccy)
