@@ -93,11 +93,20 @@ def _normalize_cash(raw) -> dict[str, float]:
 
 
 def _load_yaml() -> dict:
-    """Read cash + base_currency from portfolio.yaml. Holdings field still
-    tolerated as fallback if positions.csv is missing."""
+    """Read portfolio.yaml. Required keys: cash + base_currency. Optional:
+    posture (strategic intent), tax (jurisdiction context), limits (account
+    bounds), holdings (legacy fallback if positions.csv is missing)."""
     log = get_logger()
     path = _yaml_path()
-    blank = {"cash_by_ccy": {}, "base_currency": "USD", "holdings": {}, "_present": False}
+    blank = {
+        "cash_by_ccy": {},
+        "base_currency": "USD",
+        "holdings": {},
+        "posture": {},
+        "tax": {},
+        "limits": {},
+        "_present": False,
+    }
     if not path.exists():
         return blank
     try:
@@ -110,6 +119,9 @@ def _load_yaml() -> dict:
         "cash_by_ccy": _normalize_cash(data.get("cash")),
         "base_currency": (data.get("base_currency") or "USD").upper(),
         "holdings": data.get("holdings", {}) or {},
+        "posture": data.get("posture") or {},
+        "tax": data.get("tax") or {},
+        "limits": data.get("limits") or {},
         "_present": True,
     }
 
@@ -143,11 +155,21 @@ def _load_positions_csv() -> tuple[dict | None, float | None]:
                 except ValueError:
                     cost = 0.0
                 ccy = (row.get("currency") or "").strip().upper() or None
+                # purchased_on is the new explicit column; legacy as_of is
+                # kept as fallback so existing positions.csv files don't break.
+                purchased_on = (
+                    (row.get("purchased_on") or row.get("as_of") or "").strip()
+                    or None
+                )
+                tw_raw = (row.get("target_weight_pct") or "").strip()
+                sector = (row.get("sector") or "").strip() or None
                 holdings[sym] = {
                     "shares": qty,
                     "cost_basis": cost,
                     "currency": ccy,  # None → resolved to base_currency in _load_portfolio
-                    "purchased": (row.get("as_of") or "").strip() or None,
+                    "purchased_on": purchased_on,
+                    "target_weight_pct": tw_raw or None,
+                    "sector": sector,
                 }
         return holdings, path.stat().st_mtime
     except Exception as e:
@@ -202,6 +224,9 @@ def _load_portfolio() -> dict:
         "cash_by_ccy": yaml_data["cash_by_ccy"],
         "base_currency": base,
         "holdings": holdings,
+        "posture": yaml_data.get("posture") or {},
+        "tax": yaml_data.get("tax") or {},
+        "limits": yaml_data.get("limits") or {},
         "_path": path_note,
         "_source": source,
         "_stale_hours": stale_hours,
@@ -294,7 +319,9 @@ def _enrich(holdings: dict, base: str) -> list[dict]:
             "cost_value": cost_value,
             "unrealized_pnl": unrl_pnl,
             "unrealized_pct": unrl_pct,
-            "purchased": h.get("purchased"),
+            "purchased_on": h.get("purchased_on") or h.get("purchased"),
+            "target_weight_pct": h.get("target_weight_pct"),
+            "sector": h.get("sector"),
         })
     rows.sort(key=lambda r: r["market_value_base"] or 0, reverse=True)
     return rows
@@ -483,8 +510,8 @@ def get_position(
         f"- Unrealized P&L: {pnl_s} ({pct_s})",
         f"- % of equity: {pct_eq:.1f}% | % of total portfolio: {pct_total:.1f}%",
     ]
-    if pos.get("purchased"):
-        out.append(f"- Purchased: {pos['purchased']}")
+    if pos.get("purchased_on"):
+        out.append(f"- Purchased: {pos['purchased_on']}")
     out.append(
         f"\n### {target_ccy} Buying Power (additional, for sizing a BUY-add)\n"
         + _format_buying_power(bp, target_ccy)

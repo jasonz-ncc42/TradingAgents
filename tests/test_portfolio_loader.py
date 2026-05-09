@@ -56,7 +56,7 @@ def test_csv_load_basic(isolated_portfolio_dir):
     assert nvda["shares"] == 100.0
     assert nvda["cost_basis"] == 135.50
     assert nvda["currency"] == "USD"
-    assert nvda["purchased"] == "2026-05-04"
+    assert nvda["purchased_on"] == "2026-05-04"
 
 
 @pytest.mark.unit
