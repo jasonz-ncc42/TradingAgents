@@ -198,7 +198,7 @@ class TradingAgentsGraph:
         or network error).
         """
         if holding_days is None:
-            holding_days = int(self.config.get("reflection_holding_days", 126))
+            holding_days = int(self.config.get("reflection_holding_days", 63))
         try:
             start = datetime.strptime(trade_date, "%Y-%m-%d")
             # holding_days is trading days; ~1.5x converts to calendar days

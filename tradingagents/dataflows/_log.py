@@ -15,7 +15,6 @@ import os
 from pathlib import Path
 
 _LOGGER: logging.Logger | None = None
-_LOG_PATH: Path | None = None
 
 
 def _resolve_log_dir() -> Path:
@@ -36,7 +35,7 @@ def _resolve_log_dir() -> Path:
 
 def get_logger() -> logging.Logger:
     """Module-level logger writing to <results_dir>/dataflows.log."""
-    global _LOGGER, _LOG_PATH
+    global _LOGGER
     if _LOGGER is not None:
         return _LOGGER
 
@@ -67,17 +66,9 @@ def get_logger() -> logging.Logger:
     logger.addHandler(console_handler)
 
     _LOGGER = logger
-    _LOG_PATH = log_path
     logger.info("=" * 60)
     logger.info("dataflows log opened at %s", log_path)
     return logger
-
-
-def get_log_path() -> Path | None:
-    """Return the absolute path to the active log file, or None if not yet initialised."""
-    if _LOG_PATH is None:
-        get_logger()
-    return _LOG_PATH
 
 
 def fmt_args(args: tuple, kwargs: dict, max_chars: int = 200) -> str:
