@@ -14,6 +14,9 @@ Env overrides (optional):
     TA_DEEP_MODEL   deep-think model   (default: gpt-5.4-mini)
     TA_QUICK_MODEL  quick-think model  (default: gpt-5.4-mini)
     TA_ROUNDS       max debate rounds  (default: 1)
+    TA_PROVIDER     llm provider       (default: openai; e.g. deepseek, anthropic, google)
+    TA_BASE_URL     provider endpoint  (default: None → provider client default;
+                                        e.g. https://api.deepseek.com)
 
 Output:
     reports/<TICKER>_<timestamp>/   raw report (1_analysts .. 5_portfolio)
@@ -49,6 +52,10 @@ def main() -> int:
     config["deep_think_llm"] = os.environ.get("TA_DEEP_MODEL", "gpt-5.4-mini")
     config["quick_think_llm"] = os.environ.get("TA_QUICK_MODEL", "gpt-5.4-mini")
     config["max_debate_rounds"] = int(os.environ.get("TA_ROUNDS", "1"))
+    if os.environ.get("TA_PROVIDER"):
+        config["llm_provider"] = os.environ["TA_PROVIDER"].lower()
+    if os.environ.get("TA_BASE_URL"):
+        config["backend_url"] = os.environ["TA_BASE_URL"]
     config["data_vendors"] = {
         "core_stock_apis": "yfinance",
         "technical_indicators": "yfinance",
@@ -58,7 +65,7 @@ def main() -> int:
 
     print(
         f"=== TradingAgents DD: {ticker} @ {date} "
-        f"({config['deep_think_llm']}, {config['max_debate_rounds']} round) ===",
+        f"({config['llm_provider']}/{config['deep_think_llm']}, {config['max_debate_rounds']} round) ===",
         flush=True,
     )
     ta = TradingAgentsGraph(debug=True, config=config)
